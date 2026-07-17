@@ -1,0 +1,56 @@
+{
+  "3fa1c2a0-0001-4b1a-9c1a-000000000001": {
+    "bitlocker_status": "enabled",
+    "online": true,
+    "last_seen": "2026-07-16T13:55:00Z",
+    "cpu_percent": 22,
+    "ram_percent": 41,
+    "service_ndd_status": "running",
+    "backup_status": "ok"
+  },
+  "3fa1c2a0-0002-4b1a-9c1a-000000000002": {
+    "bitlocker_status": "disabled",
+    "online": false,
+    "last_seen": "2026-07-16T12:10:00Z",
+    "cpu_percent": 94,
+    "ram_percent": 88,
+    "service_ndd_status": "stopped",
+    "backup_status": "failed"
+  },
+  "3fa1c2a0-0003-4b1a-9c1a-000000000003": {
+    "bitlocker_status": "enabled",
+    "online": true,
+    "last_seen": "2026-07-16T14:02:00Z",
+    "cpu_percent": 18,
+    "ram_percent": 35,
+    "service_ndd_status": "running",
+    "backup_status": "ok"
+  },
+  "3fa1c2a0-0004-4b1a-9c1a-000000000004": {
+    "bitlocker_status": "disabled",
+    "online": true,
+    "last_seen": "2026-07-16T14:00:00Z",
+    "cpu_percent": 55,
+    "ram_percent": 97,
+    "service_ndd_status": "running",
+    "backup_status": "ok"
+  },
+  "3fa1c2a0-0005-4b1a-9c1a-000000000005": {
+    "bitlocker_status": "enabled",
+    "online": true,
+    "last_seen": "2026-07-16T13:58:00Z",
+    "cpu_percent": 30,
+    "ram_percent": 50,
+    "service_ndd_status": "running",
+    "backup_status": "ok"
+  },
+  "3fa1c2a0-0006-4b1a-9c1a-000000000006": {
+    "bitlocker_status": "enabled",
+    "online": false,
+    "last_seen": "2026-07-16T12:40:00Z",
+    "cpu_percent": 40,
+    "ram_percent": 60,
+    "service_ndd_status": "unknown",
+    "backup_status": "ok"
+  }
+}

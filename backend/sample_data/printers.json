@@ -1,0 +1,5 @@
+[
+  { "id": "prt-001", "name": "Impressora - Financeiro", "location": "Cooperativa Central - 2 andar", "toner_ok": true, "toner_level_percent": 62 },
+  { "id": "prt-002", "name": "Impressora - RH", "location": "Cooperativa Central - 3 andar", "toner_ok": false, "toner_level_percent": 4 },
+  { "id": "prt-003", "name": "Impressora - Atendimento", "location": "UBR", "toner_ok": true, "toner_level_percent": 88 }
+]

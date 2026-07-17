@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+
+# Store de impressoras e o resto de sample_data sao dados de exemplo do
+# prototipo, versionados de proposito -- nao ignorar sample_data/.

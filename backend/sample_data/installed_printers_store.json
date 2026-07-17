@@ -1,0 +1,30 @@
+{
+  "NB-COM-0192": [
+    {
+      "name": "Canon G3111 series (rede residencial)",
+      "driver": "Canon G3010 series Printer Driver",
+      "port_name": "IP_192.168.15.20",
+      "ip": "192.168.15.20",
+      "connection": "network",
+      "is_corporate": false
+    },
+    {
+      "name": "Impressora-Financeiro-3andar",
+      "driver": "HP Universal Printing PCL 6",
+      "port_name": "IP_10.20.4.30",
+      "ip": "10.20.4.30",
+      "connection": "network",
+      "is_corporate": true
+    }
+  ],
+  "NB-FIN-0231": [
+    {
+      "name": "Impressora-Financeiro-3andar",
+      "driver": "HP Universal Printing PCL 6",
+      "port_name": "IP_10.20.4.30",
+      "ip": "10.20.4.30",
+      "connection": "network",
+      "is_corporate": true
+    }
+  ]
+}

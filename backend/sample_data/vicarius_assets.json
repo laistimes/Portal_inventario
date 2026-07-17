@@ -1,0 +1,50 @@
+[
+  {
+    "assetId": "vrx-0001",
+    "hostname": "NB-FIN-0231",
+    "riskScore": "low",
+    "vulnerabilitiesCount": 2,
+    "osPatchStatus": "up-to-date",
+    "installedApps": ["Chrome 126", "Office 365", "Teams"]
+  },
+  {
+    "assetId": "vrx-0002",
+    "hostname": "NB-TI-0104",
+    "riskScore": "high",
+    "vulnerabilitiesCount": 9,
+    "osPatchStatus": "missing-critical",
+    "installedApps": ["Chrome 118 (desatualizado)", "7-Zip", "Zoom"]
+  },
+  {
+    "assetId": "vrx-0003",
+    "hostname": "NB-RH-0087",
+    "riskScore": "low",
+    "vulnerabilitiesCount": 0,
+    "osPatchStatus": "up-to-date",
+    "installedApps": ["Edge 126", "Office 365"]
+  },
+  {
+    "assetId": "vrx-0004",
+    "hostname": "NB-COM-0192",
+    "riskScore": "medium",
+    "vulnerabilitiesCount": 5,
+    "osPatchStatus": "missing-important",
+    "installedApps": ["Chrome 121", "Java 8u311 (vulneravel)"]
+  },
+  {
+    "assetId": "vrx-0005",
+    "hostname": "NB-FIN-0056",
+    "riskScore": "low",
+    "vulnerabilitiesCount": 1,
+    "osPatchStatus": "up-to-date",
+    "installedApps": ["Chrome 126", "Adobe Reader"]
+  },
+  {
+    "assetId": "vrx-0006",
+    "hostname": "NB-TI-0210",
+    "riskScore": "high",
+    "vulnerabilitiesCount": 7,
+    "osPatchStatus": "missing-critical",
+    "installedApps": ["Chrome 115 (desatualizado)", "Docker Desktop"]
+  }
+]

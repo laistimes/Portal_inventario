@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8" />
+<title>Portal de Inventario</title>
+<!--
+  MSAL Browser (login Entra ID). So e usado se AUTH_CONFIG.enabled = true
+  no script abaixo -- ate la, esse script carrega mas fica sem uso.
+  Se o navegador do portal so tiver saida pra rede interna/VPN (ver
+  REMOTE_ACCESS.md / README, secao "Acesso e hospedagem"), esse CDN nao
+  vai carregar -- nesse caso, baixe o arquivo uma vez e sirva localmente
+  junto do resto do frontend, trocando o src abaixo pelo caminho local.
+-->
+<script src="https://alcdn.msauth.net/browser/3.18.0/js/msal-browser.min.js"></script>
+<style>
+  body { font-family: -apple-system, Segoe UI, Arial, sans-serif; background:#f4f4f2; margin:0; padding:24px; color:#1c1c1a; }
+  h1 { font-size:20px; font-weight:600; margin:0; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+  .topbar-right { display:flex; align-items:center; gap:10px; font-size:12px; color:#666; }
+  .dot { width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:5px; }
+  .dot.live { background:#1e7e34; }
+  .dot.connecting { background:#946200; }
+  .dot.down { background:#c0392b; }
+  button.btn { padding:6px 12px; border:1px solid #ccc; border-radius:6px; background:#fff; font-size:12px; cursor:pointer; }
+  button.btn:hover { background:#f4f4f2; }
+  button.btn:disabled { opacity:.5; cursor:default; }
+  .toolbar { display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap; }
+  input, select { padding:8px 10px; border:1px solid #ccc; border-radius:6px; font-size:13px; }
+  input { flex:1; min-width:220px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px,1fr)); gap:12px; margin-bottom:20px; }
+  .stat { background:#fff; border-radius:8px; padding:12px 16px; border:1px solid #e2e2df; }
+  .stat p:first-child { font-size:12px; color:#666; margin:0 0 4px; }
+  .stat p:last-child { font-size:22px; font-weight:600; margin:0; }
+  table { width:100%; border-collapse:collapse; background:#fff; border-radius:8px; overflow:hidden; font-size:13px; }
+  th, td { padding:8px 10px; text-align:left; border-top:1px solid #eee; }
+  th { background:#fafafa; color:#555; }
+  tr.row:hover { background:#fafafa; cursor:pointer; }
+  .badge { padding:2px 8px; border-radius:6px; font-size:12px; }
+  .badge.ok { background:#e6f4ea; color:#1e7e34; }
+  .badge.bad { background:#fdecea; color:#c0392b; }
+  .badge.warn { background:#fff4e0; color:#946200; }
+  .pagination { display:flex; align-items:center; gap:10px; justify-content:flex-end; margin-top:10px; font-size:12px; color:#555; }
+  #detail { margin-top:20px; background:#fff; border:1px solid #e2e2df; border-radius:8px; padding:16px; display:none; }
+  #status { font-size:13px; color:#666; margin-bottom:12px; }
+  #alertsPanel { background:#fff; border-radius:8px; border:1px solid #e2e2df; margin-bottom:20px; overflow:hidden; }
+  #alertsPanel h2 { font-size:15px; margin:0; padding:12px 16px; border-bottom:1px solid #eee; display:flex; justify-content:space-between; align-items:center; }
+  .alert-row { display:flex; align-items:flex-start; gap:10px; padding:10px 16px; border-top:1px solid #f2f2f0; font-size:13px; }
+  .alert-row:first-of-type { border-top:none; }
+  .sev-dot { width:9px; height:9px; border-radius:50%; margin-top:4px; flex-shrink:0; }
+  .sev-critical { background:#c0392b; }
+  .sev-warning { background:#c88a12; }
+  .alert-rule { font-weight:600; }
+  .alert-target { color:#333; }
+  .alert-msg { color:#666; }
+  .pill-pending { font-size:11px; background:#eee; color:#777; padding:1px 6px; border-radius:4px; margin-left:6px; }
+  .pill-live { font-size:11px; background:#e6f4ea; color:#1e7e34; padding:1px 6px; border-radius:4px; margin-left:6px; }
+  #alertsEmpty { padding:16px; color:#666; font-size:13px; }
+  .printer-list { list-style:none; margin:6px 0 0; padding:0; font-size:13px; }
+  .printer-list li { padding:6px 8px; border-radius:6px; margin-bottom:4px; background:#fafafa; display:flex; justify-content:space-between; gap:10px; }
+  .printer-list li.printer-external { background:#fdecea; }
+  .printer-tag { font-size:11px; padding:1px 6px; border-radius:4px; flex-shrink:0; }
+  .printer-tag.corp { background:#e6f4ea; color:#1e7e34; }
+  .printer-tag.ext { background:#c0392b; color:#fff; }
+  .printer-tag.unknown { background:#eee; color:#777; }
+  .actions-row { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; align-items:center; }
+  #actionResult { font-size:12px; color:#666; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Portal de inventario</h1>
+    <div class="topbar-right">
+      <span><span class="dot connecting" id="connDot"></span><span id="connText">conectando...</span></span>
+      <span id="updatedAt">-</span>
+      <button class="btn" id="refreshNow">Atualizar agora</button>
+    </div>
+  </div>
+  <p id="status">Carregando...</p>
+
+  <div id="alertsPanel">
+    <h2><span>Alertas</span><span id="alertsCount" style="font-size:12px; color:#666;"></span></h2>
+    <div id="alertsList"></div>
+  </div>
+
+  <div class="toolbar">
+    <input id="search" type="text" placeholder="Buscar por nome, usuario ou serial..." />
+    <select id="filterCompliance">
+      <option value="">Compliance: todos</option>
+      <option value="compliant">Compliant</option>
+      <option value="noncompliant">Noncompliant</option>
+    </select>
+    <select id="filterRisk">
+      <option value="">Risco: todos</option>
+      <option value="high">Alto</option>
+      <option value="medium">Medio</option>
+      <option value="low">Baixo</option>
+    </select>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Dispositivo</th>
+        <th>Usuario</th>
+        <th>OS</th>
+        <th>Compliance</th>
+        <th>Risco vRx</th>
+        <th>Ultimo sync</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+  <div class="pagination" id="pagination"></div>
+
+  <div id="detail"></div>
+
+<script>
+// Aponta pro backend local. Em producao, troque pela URL real da API.
+const API_BASE = "http://localhost:8000";
+
+// Preencher depois que o App Registration do Entra ID existir (ver
+// backend/auth.py e README). Com enabled:false o portal continua
+// funcionando sem login, igual ao prototipo original -- so passa a
+// mandar Authorization quando isto for ligado E o backend tiver
+// AUTH_TENANT_ID/AUTH_API_CLIENT_ID configurados (as duas pontas tem
+// que estar de acordo).
+const AUTH_CONFIG = {
+  enabled: false,
+  clientId: "",
+  tenantId: "",
+  apiScope: "", // ex: "api://<client-id-do-portal>/access_as_user"
+};
+
+const PAGE_SIZE = 25;
+let currentPage = 1;
+let devices = [];
+let msalInstance = null;
+
+function initMsal() {
+  if (!AUTH_CONFIG.enabled || msalInstance) return;
+  msalInstance = new msal.PublicClientApplication({
+    auth: {
+      clientId: AUTH_CONFIG.clientId,
+      authority: `https://login.microsoftonline.com/${AUTH_CONFIG.tenantId}`,
+      redirectUri: window.location.origin + window.location.pathname,
+    },
+    cache: { cacheLocation: "sessionStorage" },
+  });
+}
+
+async function ensureSignedIn() {
+  if (!AUTH_CONFIG.enabled) return null;
+  initMsal();
+  const redirectResult = await msalInstance.handleRedirectPromise().catch(() => null);
+  if (redirectResult && redirectResult.account) return redirectResult.account;
+  const accounts = msalInstance.getAllAccounts();
+  if (accounts.length > 0) return accounts[0];
+  await msalInstance.loginRedirect({ scopes: [AUTH_CONFIG.apiScope] });
+  return null; // a pagina recarrega apos o redirect de login
+}
+
+async function authHeaders() {
+  if (!AUTH_CONFIG.enabled) return {};
+  const account = await ensureSignedIn();
+  if (!account) return {};
+  try {
+    const result = await msalInstance.acquireTokenSilent({ scopes: [AUTH_CONFIG.apiScope], account });
+    return { Authorization: `Bearer ${result.accessToken}` };
+  } catch (e) {
+    await msalInstance.acquireTokenRedirect({ scopes: [AUTH_CONFIG.apiScope] });
+    return {};
+  }
+}
+
+function badge(kind, text) {
+  const cls = kind === "compliant" || kind === "low" ? "ok"
+            : kind === "medium" ? "warn"
+            : "bad";
+  return `<span class="badge ${cls}">${text}</span>`;
+}
+
+function renderStats(list) {
+  const total = list.length;
+  const noncompliant = list.filter(d => d.compliance_state === "noncompliant").length;
+  const highRisk = list.filter(d => d.risk_score === "high").length;
+  const vulns = list.reduce((a, d) => a + (d.vulnerabilities_count || 0), 0);
+
+  document.getElementById("stats").innerHTML = `
+    <div class="stat"><p>Dispositivos</p><p>${total}</p></div>
+    <div class="stat"><p>Noncompliant</p><p>${noncompliant}</p></div>
+    <div class="stat"><p>Risco alto (Vicarius)</p><p>${highRisk}</p></div>
+    <div class="stat"><p>Vulnerabilidades abertas</p><p>${vulns}</p></div>
+  `;
+}
+
+function renderTable(list) {
+  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  if (currentPage > totalPages) currentPage = totalPages;
+  const start = (currentPage - 1) * PAGE_SIZE;
+  const pageItems = list.slice(start, start + PAGE_SIZE);
+
+  document.getElementById("tbody").innerHTML = pageItems.map(d => `
+    <tr class="row" onclick='showDetail(${JSON.stringify(d.id)})'>
+      <td>${d.name}</td>
+      <td>${d.user_principal_name || "-"}</td>
+      <td>${d.os || "-"} ${d.os_version || ""}</td>
+      <td>${d.compliance_state ? badge(d.compliance_state, d.compliance_state) : "-"}</td>
+      <td>${d.risk_score ? badge(d.risk_score, `${d.risk_score} - ${d.vulnerabilities_count} vulns`) : "-"}</td>
+      <td>${d.last_sync ? new Date(d.last_sync).toLocaleString("pt-BR") : "-"}</td>
+    </tr>
+  `).join("");
+
+  document.getElementById("pagination").innerHTML = list.length === 0 ? "" : `
+    <button class="btn" id="prevPage" ${currentPage <= 1 ? "disabled" : ""}>Anterior</button>
+    <span>Pagina ${currentPage} de ${totalPages} (${list.length} dispositivos)</span>
+    <button class="btn" id="nextPage" ${currentPage >= totalPages ? "disabled" : ""}>Proxima</button>
+  `;
+  const prevBtn = document.getElementById("prevPage");
+  const nextBtn = document.getElementById("nextPage");
+  if (prevBtn) prevBtn.addEventListener("click", () => { currentPage--; applyFilters(); });
+  if (nextBtn) nextBtn.addEventListener("click", () => { currentPage++; applyFilters(); });
+}
+
+function renderInstalledPrinters(printers) {
+  if (!printers || printers.length === 0) {
+    return `<p style="font-size:13px; color:#666;">Nenhuma impressora reportada (script ainda nao rodou nesta maquina, ou a maquina nao tem impressora instalada).</p>`;
+  }
+  const items = printers.map(p => {
+    let tagClass = "unknown", tagText = "desconhecido";
+    if (p.is_corporate === true) { tagClass = "corp"; tagText = "rede corporativa"; }
+    else if (p.is_corporate === false) { tagClass = "ext"; tagText = "fora da rede"; }
+    const isExternal = p.is_corporate === false;
+    return `
+      <li class="${isExternal ? "printer-external" : ""}">
+        <span>${p.name}${p.ip ? ` <span style="color:#888;">(${p.ip})</span>` : ""}</span>
+        <span class="printer-tag ${tagClass}">${tagText}</span>
+      </li>
+    `;
+  }).join("");
+  return `<ul class="printer-list">${items}</ul>`;
+}
+
+async function runDeviceAction(deviceId, action, btn) {
+  const resultEl = document.getElementById("actionResult");
+  btn.disabled = true;
+  resultEl.textContent = "Executando...";
+  try {
+    const headers = await authHeaders();
+    const resp = await fetch(`${API_BASE}/api/devices/${encodeURIComponent(deviceId)}/actions/${action}`, {
+      method: "POST",
+      headers,
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(body.detail || `HTTP ${resp.status}`);
+    resultEl.textContent = body.status === "simulado"
+      ? `Simulado: ${body.detail || "modo mock"}`
+      : "Executado com sucesso.";
+  } catch (err) {
+    resultEl.textContent = `Falha: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function showDetail(id) {
+  const d = devices.find(x => x.id === id);
+  if (!d) return;
+  const el = document.getElementById("detail");
+  el.style.display = "block";
+  const canAct = (d.sources || []).includes("intune");
+  el.innerHTML = `
+    <h3 style="margin:0 0 4px;">${d.name}</h3>
+    <p style="color:#666; font-size:13px; margin:0 0 12px;">${d.model || "-"} - Serial ${d.serial_number || "-"} - ${d.os || "-"} ${d.os_version || ""}</p>
+    <p style="font-size:13px;"><b>CPU:</b> ${d.cpu || "indisponivel"} &nbsp; <b>RAM:</b> ${d.ram_gb ? d.ram_gb + " GB" : "indisponivel"} &nbsp; <b>BIOS:</b> ${d.bios_version || "indisponivel"}</p>
+    <p style="font-size:13px;"><b>Storage:</b> ${d.free_storage_gb ?? "-"} GB livres de ${d.total_storage_gb ?? "-"} GB</p>
+    <p style="font-size:13px;"><b>Patch status:</b> ${d.os_patch_status || "-"}</p>
+    <p style="font-size:13px;"><b>Apps instalados (${(d.installed_apps || []).length}):</b> ${(d.installed_apps || []).join(", ") || "-"}</p>
+    <p style="font-size:13px; margin-bottom:4px;"><b>Impressoras instaladas (${(d.installed_printers || []).length}):</b></p>
+    ${renderInstalledPrinters(d.installed_printers)}
+    <p style="font-size:13px; margin-top:12px;"><b>Fontes:</b> ${(d.sources || []).join(", ")}</p>
+    <div class="actions-row">
+      ${canAct ? `
+        <button class="btn" id="syncBtn">Sincronizar agora</button>
+        <button class="btn" id="remediationBtn">Rodar rotina de limpeza</button>
+      ` : `<span style="font-size:12px; color:#888;">Acoes disponiveis apenas para dispositivos com origem Intune.</span>`}
+      <span id="actionResult"></span>
+    </div>
+  `;
+  if (canAct) {
+    document.getElementById("syncBtn").addEventListener("click", (e) => runDeviceAction(d.id, "sync", e.target));
+    document.getElementById("remediationBtn").addEventListener("click", (e) => runDeviceAction(d.id, "remediation", e.target));
+  }
+}
+
+let lastAlerts = [];
+
+function applyFilters() {
+  const q = document.getElementById("search").value.toLowerCase();
+  const fc = document.getElementById("filterCompliance").value;
+  const fr = document.getElementById("filterRisk").value;
+
+  const filtered = devices.filter(d => {
+    const matchesQ = !q || (d.name || "").toLowerCase().includes(q)
+      || (d.user_principal_name || "").toLowerCase().includes(q)
+      || (d.serial_number || "").toLowerCase().includes(q);
+    const matchesC = !fc || d.compliance_state === fc;
+    const matchesR = !fr || d.risk_score === fr;
+    return matchesQ && matchesC && matchesR;
+  });
+
+  renderStats(filtered);
+  renderTable(filtered);
+}
+
+function renderAlerts(alerts) {
+  document.getElementById("alertsCount").textContent = `${alerts.length} ativos`;
+  const list = document.getElementById("alertsList");
+  if (alerts.length === 0) {
+    list.innerHTML = `<div id="alertsEmpty">Nenhum alerta no momento.</div>`;
+    return;
+  }
+  const order = { critical: 0, warning: 1 };
+  const sorted = [...alerts].sort((a, b) => (order[a.severity] ?? 2) - (order[b.severity] ?? 2));
+  list.innerHTML = sorted.map(a => {
+    const pill = a.data_status === "disponivel"
+      ? `<span class="pill-live">dado real</span>`
+      : `<span class="pill-pending">simulado</span>`;
+    return `
+      <div class="alert-row">
+        <span class="sev-dot sev-${a.severity}"></span>
+        <div>
+          <span class="alert-rule">${a.rule_name}</span>
+          <span class="alert-target">- ${a.target_name}</span>
+          ${pill}
+          <div class="alert-msg">${a.message}</div>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function setConn(state, text) {
+  document.getElementById("connDot").className = `dot ${state}`;
+  document.getElementById("connText").textContent = text;
+}
+
+function setUpdatedAt(epochSeconds) {
+  if (!epochSeconds) return;
+  const d = new Date(epochSeconds * 1000);
+  document.getElementById("updatedAt").textContent = `Atualizado as ${d.toLocaleTimeString("pt-BR")}`;
+}
+
+function applySnapshot(payload) {
+  devices = payload.devices || [];
+  lastAlerts = payload.alerts || [];
+  document.getElementById("status").textContent =
+    `${devices.length} dispositivos carregados (dados de exemplo ate configurar credenciais reais)`;
+  applyFilters();
+  renderAlerts(lastAlerts);
+  setUpdatedAt(payload.updatedAt);
+}
+
+async function loadOnce() {
+  try {
+    const headers = await authHeaders();
+    const [devResp, alertResp] = await Promise.all([
+      fetch(`${API_BASE}/api/devices`, { headers }),
+      fetch(`${API_BASE}/api/alerts`, { headers }),
+    ]);
+    if (!devResp.ok) throw new Error(`HTTP ${devResp.status}`);
+    devices = await devResp.json();
+    lastAlerts = alertResp.ok ? await alertResp.json() : [];
+    document.getElementById("status").textContent =
+      `${devices.length} dispositivos carregados (dados de exemplo ate configurar credenciais reais)`;
+    applyFilters();
+    renderAlerts(lastAlerts);
+  } catch (err) {
+    document.getElementById("status").textContent =
+      `Nao foi possivel conectar ao backend em ${API_BASE}. Rode "uvicorn app:app --reload" na pasta backend/. (${err.message})`;
+  }
+}
+
+// Le o stream SSE manualmente via fetch (em vez do EventSource nativo do
+// navegador), porque o EventSource nao deixa mandar o header
+// Authorization -- e essa rota exige login como as outras (ver
+// backend/app.py::stream_devices).
+async function consumeStream(url, headers, onMessage) {
+  const resp = await fetch(url, { headers });
+  if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`);
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buffer.indexOf("\n\n")) >= 0) {
+      const rawEvent = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      const dataLines = rawEvent.split("\n").filter(l => l.startsWith("data:"));
+      if (dataLines.length) {
+        const jsonStr = dataLines.map(l => l.slice(5).trimStart()).join("");
+        try { onMessage(JSON.parse(jsonStr)); } catch (e) { console.error("Falha ao ler evento do stream", e); }
+      }
+      // linhas comecando com ":" sao heartbeat/comentario -- ignora
+    }
+  }
+}
+
+async function startLiveUpdates() {
+  let retryDelay = 2000;
+  while (true) {
+    try {
+      setConn("connecting", "conectando...");
+      const headers = await authHeaders();
+      setConn("live", "ao vivo");
+      retryDelay = 2000;
+      await consumeStream(`${API_BASE}/api/stream`, headers, applySnapshot);
+    } catch (err) {
+      // segue pro retry abaixo
+    }
+    setConn("down", `reconectando em ${Math.round(retryDelay / 1000)}s...`);
+    await new Promise(r => setTimeout(r, retryDelay));
+    retryDelay = Math.min(retryDelay * 1.5, 15000);
+  }
+}
+
+document.getElementById("search").addEventListener("input", () => { currentPage = 1; applyFilters(); });
+document.getElementById("filterCompliance").addEventListener("change", () => { currentPage = 1; applyFilters(); });
+document.getElementById("filterRisk").addEventListener("change", () => { currentPage = 1; applyFilters(); });
+document.getElementById("refreshNow").addEventListener("click", async () => {
+  const headers = await authHeaders();
+  await fetch(`${API_BASE}/api/refresh`, { method: "POST", headers }).catch(() => {});
+  // O resultado chega pelo stream (evento novo assim que o refresh termina);
+  // nao precisa buscar de novo aqui.
+});
+
+loadOnce();
+startLiveUpdates();
+</script>
+</body>
+</html>

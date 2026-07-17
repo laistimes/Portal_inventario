@@ -1,0 +1,8 @@
+{
+  "3fa1c2a0-0001-4b1a-9c1a-000000000001": {"cpu": "Intel Core i5-1345U", "ram_gb": 16, "bios_version": "1.18.0"},
+  "3fa1c2a0-0002-4b1a-9c1a-000000000002": {"cpu": "Intel Core i5-10310U", "ram_gb": 8, "bios_version": "1.42.0"},
+  "3fa1c2a0-0003-4b1a-9c1a-000000000003": {"cpu": "Intel Core i7-1355U", "ram_gb": 16, "bios_version": "1.20.1"},
+  "3fa1c2a0-0004-4b1a-9c1a-000000000004": {"cpu": "Intel Core i3-1215U", "ram_gb": 8, "bios_version": "1.11.0"},
+  "3fa1c2a0-0005-4b1a-9c1a-000000000005": {"cpu": "Intel Core i5-1345U", "ram_gb": 16, "bios_version": "1.18.0"},
+  "3fa1c2a0-0006-4b1a-9c1a-000000000006": {"cpu": "Intel Core i7-1365U", "ram_gb": 32, "bios_version": "1.20.1"}
+}
