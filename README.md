@@ -293,12 +293,13 @@ consegue fazer, nao sao codigo):
 - Trocar o store de impressoras (arquivo JSON) por uma tabela de verdade
   se o volume de maquinas crescer.
 
-## Por que nao um OCS Inventory NG "de verdade"
+## Por que Nosso Unicontrol? "
 
-O OCS Inventory NG coleta dados via **agentes proprios** instalados nas
-maquinas. Voces ja tem dois agentes rodando (Intune + Vicarius) fazendo
-exatamente essa coleta. Construir um terceiro agente do zero seria
+Ja temos dois agentes rodando (Intune + Vicarius) fazendo essa coleta de dados, podemos usar eles para conectar no nosso portal.
+Construir um terceiro agente do zero seria
 redundante, mais trabalho de manutencao (agente para w indows/linux/mac,
 protocolo de comunicacao, servidor de coleta) e mais um software rodando
 em cada endpoint. Este portal entrega a mesma experiencia de "um lugar so
 pra ver o parque de maquinas" sem esse custo.
+Irá ser implementado um banco de dados, para que sejam salvas informações de notas fiscais, garantia e outras informações
+referentes ao valor venal e cuidados administradivos do parque de máquinas.
