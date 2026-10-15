@@ -16,6 +16,9 @@ import os
 from pathlib import Path
 
 import httpx
+from fastapi import HTTPException
+from settings import demo_mode
+from functools import lru_cache
 
 SAMPLE_DIR = Path(__file__).parent.parent / "sample_data"
 SAMPLE_FILE = SAMPLE_DIR / "intune_devices.json"
@@ -29,24 +32,23 @@ GRAPH_DEVICES_URL = f"{GRAPH_BASE}/deviceManagement/managedDevices"
 
 
 def _use_mock() -> bool:
-    return os.getenv("USE_MOCK_DATA", "true").lower() == "true" or not os.getenv("INTUNE_CLIENT_SECRET")
+    return demo_mode()
+
+
+@lru_cache(maxsize=1)
+def _token_client():
+    import msal
+    return msal.ConfidentialClientApplication(
+        os.environ["INTUNE_CLIENT_ID"],
+        authority=f"https://login.microsoftonline.com/{os.environ['INTUNE_TENANT_ID']}",
+        client_credential=os.environ["INTUNE_CLIENT_SECRET"],
+    )
 
 
 def _get_access_token() -> str:
-    import msal
-
-    tenant_id = os.environ["INTUNE_TENANT_ID"]
-    client_id = os.environ["INTUNE_CLIENT_ID"]
-    client_secret = os.environ["INTUNE_CLIENT_SECRET"]
-
-    app = msal.ConfidentialClientApplication(
-        client_id,
-        authority=f"https://login.microsoftonline.com/{tenant_id}",
-        client_credential=client_secret,
-    )
-    result = app.acquire_token_for_client(scopes=[GRAPH_SCOPE])
+    result = _token_client().acquire_token_for_client(scopes=[GRAPH_SCOPE])
     if "access_token" not in result:
-        raise RuntimeError(f"Falha ao autenticar no Graph: {result.get('error_description')}")
+        raise RuntimeError("Falha ao autenticar no Graph; confira configuracao e permissoes")
     return result["access_token"]
 
 
@@ -119,23 +121,8 @@ def get_hardware_extended(device_id: str) -> dict | None:
         all_hw = json.loads(SAMPLE_HARDWARE_EXTENDED_FILE.read_text(encoding="utf-8"))
         return all_hw.get(device_id)
 
-    token = _get_access_token()
-    headers = {"Authorization": f"Bearer {token}"}
-
-    try:
-        with httpx.Client(timeout=30) as client:
-            cpu_resp = client.get(
-                f"{GRAPH_BETA}/deviceManagement/managedDevices('{device_id}')/deviceInventories('Cpu')"
-                "?$expand=instances($expand=Microsoft.Graph.deviceInventorySimpleItem/properties)",
-                headers=headers,
-            )
-            if cpu_resp.status_code != 200:
-                return None
-            # A forma exata do payload varia; ajuste o parsing conforme o
-            # retorno real da sua tenant antes de confiar neste valor.
-            return {"cpu": None, "ram_gb": None, "bios_version": None, "raw": cpu_resp.json()}
-    except httpx.HTTPError:
-        return None
+    # No verified response mapping is configured. Do not call a guessed endpoint.
+    return None
 
 
 def sync_device(device_id: str) -> dict:
@@ -154,36 +141,8 @@ def sync_device(device_id: str) -> dict:
     with httpx.Client(timeout=30) as client:
         resp = client.post(url, headers=headers)
         resp.raise_for_status()
-    return {"status": "ok"}
+    return {"status": "solicitado", "detail": "Sincronizacao solicitada ao Intune; conclusao no dispositivo ainda nao confirmada."}
 
 
 def run_remediation(device_id: str) -> dict:
-    """
-    Tenta acionar sob demanda a Proactive Remediation configurada em
-    INTUNE_CLEANUP_REMEDIATION_ID (o mesmo "Remediate.ps1" citado no
-    README) para este device.
-
-    ATENCAO -- igual ao aviso em connectors/vicarius.py: ao contrario do
-    syncDevice, nao ha hoje um endpoint publico do Graph documentado e
-    estavel para "rodar agora" uma Proactive Remediation especifica num
-    device especifico (ela roda no schedule configurado no proprio
-    assignment). O endpoint abaixo e um palpite razoavel a partir do
-    padrao beta de deviceHealthScripts -- confirme contra a documentacao
-    mais recente do Graph beta antes de confiar nesta acao em producao,
-    ou substitua por outra automacao equivalente.
-    """
-    remediation_id = os.getenv("INTUNE_CLEANUP_REMEDIATION_ID", "")
-    if _use_mock() or not remediation_id:
-        return {
-            "status": "simulado",
-            "detail": "Modo mock ou INTUNE_CLEANUP_REMEDIATION_ID nao configurado -- nenhuma chamada real foi feita.",
-        }
-
-    token = _get_access_token()
-    headers = {"Authorization": f"Bearer {token}"}
-    url = f"{GRAPH_BETA}/deviceManagement/deviceHealthScripts/{remediation_id}/run"
-    payload = {"deviceIds": [device_id]}
-    with httpx.Client(timeout=30) as client:
-        resp = client.post(url, headers=headers, json=payload)
-        resp.raise_for_status()
-    return {"status": "ok"}
+    raise HTTPException(status_code=501, detail="Rotina de limpeza indisponivel: integracao ainda nao validada")

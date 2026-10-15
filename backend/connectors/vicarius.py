@@ -13,12 +13,13 @@ import os
 from pathlib import Path
 
 import httpx
+from settings import demo_mode, vicarius_enabled
 
 SAMPLE_FILE = Path(__file__).parent.parent / "sample_data" / "vicarius_assets.json"
 
 
 def _use_mock() -> bool:
-    return os.getenv("USE_MOCK_DATA", "true").lower() == "true" or not os.getenv("VICARIUS_API_KEY")
+    return demo_mode()
 
 
 def _fetch_from_api() -> list[dict]:
@@ -27,16 +28,28 @@ def _fetch_from_api() -> list[dict]:
 
     headers = {"Authorization": f"Bearer {api_key}"}
     # Ajuste o path abaixo conforme a API reference real da conta de voces.
-    url = f"{base_url}/api/v1/assets"
+    path = os.environ["VICARIUS_ASSETS_PATH"]
+    if not path.startswith("/") or path.startswith("//") or "?" in path:
+        raise RuntimeError("VICARIUS_ASSETS_PATH deve ser um caminho absoluto sem query")
+    url = base_url + path
 
     with httpx.Client(timeout=30) as client:
         resp = client.get(url, headers=headers)
         resp.raise_for_status()
-        return resp.json().get("data", [])
+        payload = resp.json()
+        assets = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(assets, list):
+            raise RuntimeError("Resposta Vicarius incompativel: adaptar mapeamento da conta")
+        for asset in assets:
+            if not isinstance(asset, dict) or not all(isinstance(asset.get(k), str) and asset[k] for k in ("assetId", "hostname")):
+                raise RuntimeError("Ativo Vicarius sem assetId/hostname: adaptar mapeamento")
+        return assets
 
 
 def get_assets() -> list[dict]:
     """Retorna a lista bruta de ativos/vulnerabilidades do Vicarius."""
     if _use_mock():
         return json.loads(SAMPLE_FILE.read_text(encoding="utf-8"))
+    if not vicarius_enabled():
+        return []
     return _fetch_from_api()

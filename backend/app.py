@@ -23,6 +23,10 @@ import json
 import logging
 import os
 import secrets
+import time
+import httpx
+from datetime import datetime, timezone
+from settings import demo_mode, vicarius_enabled, validate_configuration
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -36,7 +40,7 @@ from fastapi.responses import StreamingResponse
 import auth
 import cache as cache_module
 from connectors import intune, vicarius, signals
-from models import Device, Printer, InstalledPrinter
+from models import Device, Printer, InstalledPrinter, PrinterReport
 import alerts as alerts_module
 import printer_reports
 
@@ -48,6 +52,7 @@ device_cache: cache_module.DeviceCache | None = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global device_cache
+    validate_configuration()
     device_cache = cache_module.DeviceCache(_build_devices, _build_alerts)
     # Primeiro carregamento e sincrono, pra a primeira requisicao ja
     # vir com dado (senao o frontend abriria com a lista vazia ate o
@@ -73,7 +78,7 @@ app.add_middleware(
 # Chave usada pelo script Get-InstalledPrinters.ps1 pra autenticar o POST.
 # Isso e so pra prototipo -- em producao, trocar por autenticacao de
 # verdade (ex: client credentials do Entra ID), nao um valor fixo em .env.
-PRINTER_REPORT_API_KEY = os.getenv("PRINTER_REPORT_API_KEY", "dev-only-change-me")
+PRINTER_REPORT_API_KEY = os.getenv("PRINTER_REPORT_API_KEY", "")
 
 if not intune._use_mock() and PRINTER_REPORT_API_KEY == "dev-only-change-me":
     logger.warning(
@@ -123,11 +128,16 @@ def _build_devices() -> list[Device]:
         # scripts/Get-InstalledPrinters.ps1 (ver printer_reports.py)
         installed_printers = [
             InstalledPrinter(**p) for p in printer_reports.get_installed_printers(hostname)
-        ]
+        ] if demo_mode() else []
 
         devices.append(
             Device(
                 id=device_id,
+                inventory_data_status="mock" if demo_mode() else "real",
+                signal_data_status="mock" if demo_mode() else "unavailable",
+                printer_data_status="mock" if demo_mode() else "unavailable",
+                telemetry_collected_at=sig.get("telemetry_collected_at"),
+                cpu_high_duration_seconds=sig.get("cpu_high_duration_seconds"),
                 name=hostname,
                 serial_number=d.get("serialNumber"),
                 model=d.get("model"),
@@ -165,6 +175,7 @@ def _build_devices() -> list[Device]:
             devices.append(
                 Device(
                     id=a["assetId"],
+                    inventory_data_status="mock" if demo_mode() else "real",
                     name=a["hostname"],
                     risk_score=a.get("riskScore"),
                     vulnerabilities_count=a.get("vulnerabilitiesCount"),
@@ -205,17 +216,23 @@ def get_device(device_id: str, user=Depends(auth.require_user)):
 
 
 @app.post("/api/devices/{device_id}/actions/sync")
-def sync_device_action(device_id: str, user=Depends(auth.require_user)):
+def sync_device_action(device_id: str, user=Depends(auth.require_operator)):
     device = _get_cache().find_device(device_id)
     if device is None:
         raise HTTPException(status_code=404, detail="Dispositivo nao encontrado")
     if "intune" not in device.sources:
         raise HTTPException(status_code=400, detail="Acao disponivel apenas para dispositivos com origem Intune")
-    return intune.sync_device(device_id)
+    try:
+        result = intune.sync_device(device_id)
+    except (httpx.HTTPError, RuntimeError):
+        logger.warning("action=sync user=%s device=%s result=failed", user.get("oid", user.get("sub")), device_id)
+        raise HTTPException(status_code=502, detail="Intune recusou ou nao respondeu a solicitacao")
+    logger.info("action=sync user=%s device=%s result=%s", user.get("oid", user.get("sub")), device_id, result["status"])
+    return result
 
 
 @app.post("/api/devices/{device_id}/actions/remediation")
-def run_remediation_action(device_id: str, user=Depends(auth.require_user)):
+def run_remediation_action(device_id: str, user=Depends(auth.require_operator)):
     device = _get_cache().find_device(device_id)
     if device is None:
         raise HTTPException(status_code=404, detail="Dispositivo nao encontrado")
@@ -225,43 +242,20 @@ def run_remediation_action(device_id: str, user=Depends(auth.require_user)):
 
 
 @app.post("/api/devices/report-printers")
-def report_printers(payload: dict, authorization: str = Header(default="")):
-    """
-    Recebe o relatorio do scripts/Get-InstalledPrinters.ps1.
-
-    Corpo esperado: {"deviceName": "...", "collectedAt": "...", "printers": [...]}
-    Autenticacao: header Authorization: Bearer <PRINTER_REPORT_API_KEY>
-    (trocar por algo de verdade -- ex: validar um token do Entra ID --
-    antes de ir pra producao). Nao usa auth.require_user porque quem
-    chama aqui e um script rodando como SYSTEM na maquina do usuario, nao
-    uma pessoa logada no portal.
-    """
-    expected = f"Bearer {PRINTER_REPORT_API_KEY}"
-    if not secrets.compare_digest(authorization, expected):
+def report_printers(payload: PrinterReport, authorization: str = Header(default="")):
+    # The shared-secret collector is demo-only until per-device identity exists.
+    if not demo_mode():
+        raise HTTPException(status_code=501, detail="Coletor de impressoras pendente de autenticacao por dispositivo")
+    if len(PRINTER_REPORT_API_KEY) < 32:
+        raise HTTPException(status_code=503, detail="Configure uma chave de coleta de pelo menos 32 caracteres")
+    if not secrets.compare_digest(authorization, f"Bearer {PRINTER_REPORT_API_KEY}"):
         raise HTTPException(status_code=401, detail="Nao autorizado")
-
-    device_name = payload.get("deviceName")
-    raw_printers = payload.get("printers", [])
-    if not device_name:
-        raise HTTPException(status_code=400, detail="deviceName e obrigatorio")
-
-    # O script PowerShell manda camelCase (portName/isCorporate); o modelo
-    # InstalledPrinter usa snake_case. Normaliza aqui antes de persistir,
-    # pra guardar sempre no mesmo formato.
-    printers = [
-        {
-            "name": p.get("name"),
-            "driver": p.get("driver"),
-            "port_name": p.get("portName", p.get("port_name")),
-            "ip": p.get("ip"),
-            "connection": p.get("connection"),
-            "is_corporate": p.get("isCorporate", p.get("is_corporate")),
-        }
-        for p in raw_printers
-    ]
-
-    printer_reports.save_report(device_name, printers)
-    return {"status": "ok", "deviceName": device_name, "printersReceived": len(printers)}
+    collected_at = payload.collected_at.astimezone(timezone.utc)
+    if collected_at > datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="collectedAt nao pode estar no futuro")
+    printer_reports.save_report(payload.device_name, [p.model_dump() for p in payload.printers], collected_at.isoformat())
+    return {"status": "ok", "deviceName": payload.device_name, "printersReceived": len(payload.printers),
+            "detail": "Relatorio de teste salvo; o painel de demonstracao usa apenas fixtures"}
 
 
 @app.get("/api/printers", response_model=list[Printer])
@@ -281,9 +275,10 @@ def list_alert_rules(user=Depends(auth.require_user)):
 
 
 @app.post("/api/refresh")
-async def force_refresh(user=Depends(auth.require_user)):
+async def force_refresh(user=Depends(auth.require_operator)):
     """Forca um ciclo de atualizacao imediato (botao 'atualizar agora' no frontend)."""
-    await _get_cache().refresh_once()
+    if not await _get_cache().refresh_once():
+        raise HTTPException(status_code=503, detail=_get_cache().last_error)
     return {"status": "ok", "updatedAt": _get_cache().updated_at}
 
 
@@ -292,6 +287,11 @@ def _snapshot_payload(c: cache_module.DeviceCache) -> str:
         "devices": [d.model_dump() for d in c.devices],
         "alerts": [a.model_dump() for a in c.alerts],
         "updatedAt": c.updated_at,
+        "mode": "demo" if demo_mode() else "production",
+        "sourceError": c.last_error,
+        "sources": {"intune": "mock" if demo_mode() else "real",
+                    "vicarius": "mock" if demo_mode() else ("real" if vicarius_enabled() else "disabled"),
+                    "telemetry": "mock" if demo_mode() else "unavailable"},
     }
     return f"data: {json.dumps(payload, default=str)}\n\n"
 
@@ -316,7 +316,12 @@ async def stream_devices(request: Request, user=Depends(auth.require_user)):
         yield _snapshot_payload(c)
         last_version = c.version
         while not await request.is_disconnected():
-            new_version = await c.wait_for_update(last_version, timeout=25.0)
+            remaining = float(user.get("exp", time.time() + 3600)) - time.time()
+            if remaining <= 0:
+                return
+            new_version = await c.wait_for_update(last_version, timeout=min(25.0, remaining))
+            if not user.get("mock") and time.time() >= float(user["exp"]):
+                return
             if new_version != last_version:
                 yield _snapshot_payload(c)
                 last_version = new_version
@@ -332,4 +337,15 @@ async def stream_devices(request: Request, user=Depends(auth.require_user)):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "mock_mode": intune._use_mock() and vicarius._use_mock()}
+    c = _get_cache()
+    stale = c.updated_at is None or time.time() - c.updated_at > max(60, cache_module.REFRESH_INTERVAL_SECONDS * 3)
+    return {"status": "degraded" if c.last_error or stale else "ok", "mock_mode": demo_mode(),
+            "updatedAt": c.updated_at, "stale": stale, "sourceError": c.last_error}
+
+
+@app.get("/api/me")
+def current_user(user=Depends(auth.require_user)):
+    operator_group = os.getenv("AUTH_OPERATOR_GROUP_ID", "")
+    return {"mode": "demo" if demo_mode() else "production",
+            "can_operate": bool(user.get("mock") or (operator_group and operator_group in user.get("groups", []))),
+            "remediation_available": False}

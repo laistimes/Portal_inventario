@@ -6,20 +6,33 @@ com os campos que vem do Vicarius vRx (inventario de ativos / vulnerabilidades).
 O merge acontece pelo hostname (deviceName do Intune == hostname do Vicarius).
 """
 
-from typing import Optional
+from typing import Optional, Literal
+from datetime import datetime
+from pydantic import Field, AliasChoices, AwareDatetime
 from pydantic import BaseModel
 
 
 class InstalledPrinter(BaseModel):
     name: str
     driver: Optional[str] = None
-    port_name: Optional[str] = None
+    port_name: Optional[str] = Field(default=None, validation_alias=AliasChoices("portName", "port_name"))
     ip: Optional[str] = None
     connection: Optional[str] = None  # "network" | "local_or_usb"
-    is_corporate: Optional[bool] = None  # None quando nao foi possivel avaliar
+    is_corporate: Optional[bool] = Field(default=None, validation_alias=AliasChoices("isCorporate", "is_corporate"))  # None quando nao foi possivel avaliar
+
+
+class PrinterReport(BaseModel):
+    device_name: str = Field(alias="deviceName", min_length=1, max_length=255, pattern=r"^[A-Za-z0-9_.-]+$")
+    collected_at: AwareDatetime = Field(alias="collectedAt")
+    printers: list[InstalledPrinter] = Field(max_length=500)
 
 
 class Device(BaseModel):
+    inventory_data_status: Literal["real", "mock", "unavailable"] = "unavailable"
+    signal_data_status: Literal["real", "mock", "unavailable"] = "unavailable"
+    printer_data_status: Literal["real", "mock", "unavailable"] = "unavailable"
+    telemetry_collected_at: Optional[str] = None
+    cpu_high_duration_seconds: Optional[float] = Field(default=None, ge=0)
     # Identificacao
     id: str
     name: str
@@ -54,7 +67,7 @@ class Device(BaseModel):
     installed_apps: list[str] = []
 
     # --- Campos usados pelo motor de alertas (ver alerts.py) ---
-    # bitlocker_status: real hoje, via Intune (encryption report / compliance).
+    # BitLocker has no live source connected yet.
     bitlocker_status: Optional[str] = None  # "enabled" | "disabled" | "unknown"
     # online/last_seen: real quando o MeshCentral estiver implantado (o agente
     # mantem conexao permanente e sabe na hora quando a maquina cai).
@@ -62,8 +75,8 @@ class Device(BaseModel):
     last_seen: Optional[str] = None
     # cpu_percent/ram_percent: NAO disponivel hoje via Intune (sem telemetria
     # continua). Simulado ate decidir uma fonte (Azure Monitor Agent, etc).
-    cpu_percent: Optional[float] = None
-    ram_percent: Optional[float] = None
+    cpu_percent: Optional[float] = Field(default=None, ge=0, le=100)
+    ram_percent: Optional[float] = Field(default=None, ge=0, le=100)
     # service_ndd_status: real quando existir um Intune Remediation checando
     # o servico. Simulado por enquanto.
     service_ndd_status: Optional[str] = None  # "running" | "stopped" | "unknown"
@@ -85,6 +98,7 @@ class Device(BaseModel):
 
 
 class Printer(BaseModel):
+    data_status: Literal["real", "mock", "unavailable"] = "unavailable"
     """
     Modelo separado pra impressoras de rede monitoradas centralmente
     (nao sao 'Device' -- sem usuario/SO da forma como modelamos).

@@ -19,6 +19,7 @@ Mapa de onde cada campo deve vir, na vida real:
 """
 
 import json
+from settings import demo_mode
 from pathlib import Path
 
 SAMPLE_SIGNALS_FILE = Path(__file__).parent.parent / "sample_data" / "alert_signals.json"
@@ -27,10 +28,14 @@ SAMPLE_PRINTERS_FILE = Path(__file__).parent.parent / "sample_data" / "printers.
 
 def get_alert_signals(device_id: str) -> dict:
     """Sinais extras usados pelas regras de alerta, para um dispositivo."""
+    if not demo_mode():
+        return {}
     all_signals = json.loads(SAMPLE_SIGNALS_FILE.read_text(encoding="utf-8"))
     return all_signals.get(device_id, {})
 
 
 def get_printers() -> list[dict]:
     """Lista de impressoras monitoradas (100% simulado por enquanto)."""
-    return json.loads(SAMPLE_PRINTERS_FILE.read_text(encoding="utf-8"))
+    if not demo_mode():
+        return []
+    return [dict(p, data_status="mock") for p in json.loads(SAMPLE_PRINTERS_FILE.read_text(encoding="utf-8"))]

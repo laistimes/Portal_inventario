@@ -3,6 +3,9 @@ __pycache__/
 .venv/
 venv/
 .env
+backend/data/
+.pytest_cache/
+*.zip
 
 # Store de impressoras e o resto de sample_data sao dados de exemplo do
 # prototipo, versionados de proposito -- nao ignorar sample_data/.

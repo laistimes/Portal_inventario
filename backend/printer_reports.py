@@ -1,43 +1,36 @@
-"""
-Store simples (arquivo JSON) para os relatorios de impressoras instaladas
-que o script scripts/Get-InstalledPrinters.ps1 envia via POST.
-
-Isso e o primeiro ponto do prototipo que RECEBE dado (em vez de so puxar
-de uma API como Intune/Vicarius) -- por isso precisa de algum lugar pra
-guardar entre uma chamada e outra. Um arquivo JSON resolve pro prototipo;
-em producao, isso deveria ser uma tabela num banco de verdade (Postgres/
-SQLite), nao um arquivo.
-
-Chave usada: nome do dispositivo (deviceName reportado pelo script),
-normalizado em maiusculas, pra casar com o "name" que ja usamos no
-Device vindo do Intune.
-"""
-
+"""Validated printer reports stored transactionally outside demo fixtures."""
 import json
+import os
+import sqlite3
 from pathlib import Path
-from threading import Lock
+from settings import demo_mode
 
-STORE_FILE = Path(__file__).parent / "sample_data" / "installed_printers_store.json"
-_lock = Lock()
-
-
-def _read_all() -> dict:
-    if not STORE_FILE.exists():
-        return {}
-    return json.loads(STORE_FILE.read_text(encoding="utf-8"))
+SAMPLE_FILE = Path(__file__).parent / "sample_data" / "installed_printers_store.json"
+STORE_FILE = Path(os.getenv("PRINTER_REPORT_DB", str(Path(__file__).parent / "data" / "printers.sqlite3")))
 
 
-def _write_all(data: dict) -> None:
-    STORE_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+def _connect():
+    STORE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(STORE_FILE, timeout=10)
+    connection.execute("CREATE TABLE IF NOT EXISTS reports (device TEXT PRIMARY KEY, collected_at TEXT NOT NULL, printers TEXT NOT NULL)")
+    return connection
 
 
-def save_report(device_name: str, printers: list[dict]) -> None:
-    with _lock:
-        data = _read_all()
-        data[device_name.upper()] = printers
-        _write_all(data)
+def save_report(device_name: str, printers: list[dict], collected_at: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO reports VALUES (?, ?, ?) ON CONFLICT(device) DO UPDATE SET "
+            "collected_at=excluded.collected_at, printers=excluded.printers "
+            "WHERE excluded.collected_at >= reports.collected_at",
+            (device_name.upper(), collected_at, json.dumps(printers)),
+        )
 
 
 def get_installed_printers(device_name: str) -> list[dict]:
-    data = _read_all()
-    return data.get(device_name.upper(), [])
+    if demo_mode():
+        return json.loads(SAMPLE_FILE.read_text(encoding="utf-8")).get(device_name.upper(), [])
+    if not STORE_FILE.exists():
+        return []
+    with _connect() as conn:
+        row = conn.execute("SELECT printers FROM reports WHERE device=?", (device_name.upper(),)).fetchone()
+    return json.loads(row[0]) if row else []

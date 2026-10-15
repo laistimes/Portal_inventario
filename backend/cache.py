@@ -32,19 +32,30 @@ class DeviceCache:
         self.updated_at: float | None = None
         self.version = 0
         self._condition = asyncio.Condition()
+        self._refresh_lock = asyncio.Lock()
+        self.last_error: str | None = None
         self._task: asyncio.Task | None = None
 
-    async def refresh_once(self) -> None:
-        # As chamadas de conector sao sincronas (httpx.Client, json.loads de
-        # arquivo) -- roda numa thread pra nao bloquear o event loop do FastAPI.
-        devices = await asyncio.to_thread(self._build_devices_fn)
-        alerts = await asyncio.to_thread(self._build_alerts_fn, devices)
-        async with self._condition:
-            self.devices = devices
-            self.alerts = alerts
-            self.updated_at = time.time()
-            self.version += 1
-            self._condition.notify_all()
+    async def refresh_once(self) -> bool:
+        async with self._refresh_lock:
+            try:
+                devices = await asyncio.to_thread(self._build_devices_fn)
+                alerts = await asyncio.to_thread(self._build_alerts_fn, devices)
+            except Exception:
+                logger.exception("Falha ao atualizar fontes")
+                async with self._condition:
+                    self.last_error = "Falha ao consultar fontes; dados podem estar desatualizados"
+                    self.version += 1
+                    self._condition.notify_all()
+                return False
+            async with self._condition:
+                self.devices = devices
+                self.alerts = alerts
+                self.updated_at = time.time()
+                self.last_error = None
+                self.version += 1
+                self._condition.notify_all()
+            return True
 
     async def _loop(self) -> None:
         while True:
@@ -61,6 +72,10 @@ class DeviceCache:
     async def stop(self) -> None:
         if self._task is not None:
             self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
             self._task = None
 
     async def wait_for_update(self, since_version: int, timeout: float = 25.0) -> int:
